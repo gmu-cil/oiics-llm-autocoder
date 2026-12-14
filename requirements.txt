@@ -1,0 +1,12 @@
+# Minimum versions; the exact versions of the original runs were not recorded.
+tensorflow>=2.16
+keras>=3.0
+nltk>=3.8.2
+numpy
+pandas
+scikit-learn
+joblib
+pyyaml
+h5py
+# Only needed for scripts/rewrite_narratives.py
+openai>=1.40

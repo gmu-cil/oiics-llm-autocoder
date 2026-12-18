@@ -1,6 +1,7 @@
 # Minimum versions; the exact versions of the original runs were not recorded.
 tensorflow>=2.16
-keras>=3.0
+# Keras 3.14 and later fail during training (TimeDistributed change); see README
+keras>=3.0,<3.14
 nltk>=3.8.2
 numpy
 pandas

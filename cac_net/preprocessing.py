@@ -194,10 +194,10 @@ class MetaVectorizer:
                 args = [inputs]
                 kwargs = {}
                 ### Check whether vectorizer expects additional information and send it
-                if 'field_indicator' in inspect.getargspec(vectorizer.transform).args:
+                if 'field_indicator' in inspect.getfullargspec(vectorizer.transform).args:
                     kwargs['field_indicator'] = n
                 # Set the field value, if appropriate
-                if 'field' in inspect.getargspec(vectorizer.transform).args:
+                if 'field' in inspect.getfullargspec(vectorizer.transform).args:
                     kwargs['field'] = input_field
                 # Attempt vectorization
                 # try:

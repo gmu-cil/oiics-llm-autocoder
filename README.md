@@ -51,13 +51,14 @@ The notebook in this repository is the one that produced the right-hand column. 
 | `cac_net/` | The autocoder package, adapted from the BLS code |
 | `cac_net/data/code_set_complete.csv` | List of valid OIICS codes used as model outputs |
 | `data/test_ids.csv` | Report IDs of the 1,000 test reports (IDs only) |
+| `examples/synthetic/` | A small made-up data set (80 synthetic reports) for trying the pipeline; see "Try it on synthetic data" |
 
-No report-level data is included. See "Data" below.
+No real report-level data is included. See "Data" below.
 
 ## Requirements
 
 - Python 3.9 or later (the original runs used Python 3.9)
-- TensorFlow 2 with Keras 3 (the code uses `keras.ops`; it does not run on the TensorFlow 1.8 / Keras 2.1 versions that the original BLS code targets)
+- TensorFlow 2 with Keras 3, below Keras 3.14 (the code uses `keras.ops`; it does not run on the TensorFlow 1.8 / Keras 2.1 versions that the original BLS code targets). Keras 3.14 changed `TimeDistributed`, and with it training fails on the second batch with an "Incompatible shapes" error, because the batches have different sequence lengths. Tested with TensorFlow 2.22 and Keras 3.13.2 on Python 3.12.
 - NLTK, pandas, NumPy, scikit-learn, joblib, PyYAML, h5py
 - Jupyter, to run the notebook
 - The `openai` Python package and an OpenAI API key, for the LLM step only
@@ -77,6 +78,16 @@ pip install jupyter
 ```
 
 The notebook downloads the NLTK `punkt_tab` tokenizer data on first run.
+
+## Try it on synthetic data
+
+To check that everything runs before getting the OSHA data or an API key, use the small synthetic data set in `examples/synthetic/`. **Its 80 reports are made up**: they are generated from a few hand-written injury scenarios with fictional employers and places, and they contain no real report. The four LLM narratives come pre-written with them, so no API key is needed.
+
+```bash
+jupyter notebook OIICS_LLM_NN.ipynb
+```
+
+Set `DEMO = True` in the Settings cell and run all cells. The notebook then reads `examples/synthetic/`, uses a much smaller model and trains for 2 epochs; it runs in under a minute on a laptop CPU. The accuracy it prints is meaningless; the demo only shows that the pipeline works. See `examples/synthetic/README.md` for how the data was made.
 
 ## Data
 

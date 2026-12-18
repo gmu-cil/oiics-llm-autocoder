@@ -83,6 +83,15 @@ The notebook downloads the NLTK `punkt_tab` tokenizer data on first run.
 
 To check that everything runs before getting the OSHA data or an API key, use the small synthetic data set in `examples/synthetic/`. **Its 80 reports are made up**: they are generated from a few hand-written injury scenarios with fictional employers and places, and they contain no real report. The four LLM narratives come pre-written with them, so no API key is needed.
 
+Two of the synthetic reports, with a few columns:
+
+| ID | Final Narrative | Nature | Part of Body | Event | Source |
+|---|---|---|---|---|---|
+| 9000000001 | While running a punch press, a new hire reached into the die area to straighten a part. The press came down on the right middle finger, amputating the tip. | 1311 | 4422 | 6412 | 3560 |
+| 9000000003 | A laborer was replacing a ceiling light while standing on a six-foot stepladder. The ladder shifted and the laborer fell about four feet, fracturing the left wrist. | 111 | 43 | 4331 | 7422 |
+
+More examples, including the four narratives, are in `examples/synthetic/README.md`.
+
 ```bash
 jupyter notebook OIICS_LLM_NN.ipynb
 ```

@@ -158,3 +158,7 @@ The `cac_net` package is adapted from the BLS SOII neural autocoder, <https://gi
 ## License
 
 No license file is included. The project this code was taken from has no license, and the upstream BLS repository does not include one either, so none has been added here.
+
+## Acknowledgement
+
+This project has been funded by the Virginia Department of Labor and Industry (VDOLI), based on the Mason-DOLI Innovation Lab.

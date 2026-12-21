@@ -4,6 +4,118 @@ This repository holds the code for a method that assigns OIICS codes (Occupation
 
 **This is research code. It is not an official BLS tool.**
 
+## Contents
+
+- [How to use it](#how-to-use-it)
+- [How this was developed](#how-this-was-developed)
+- [Method](#method)
+- [Results](#results)
+- [Benchmark: rewriting LLMs compared (as of December 2026)](#benchmark-does-the-choice-of-rewriting-llm-matter-as-of-december-2026)
+- [Repository contents](#repository-contents)
+- [Limitations](#limitations)
+- [Relationship to the BLS autocoder, license and acknowledgement](#relationship-to-the-bls-autocoder)
+
+## How to use it
+
+The steps below take you from a fresh copy of the repository to a trained autocoder and its accuracy on a test set. Step 2 uses made-up example data, so you can check that everything runs before you download any data or get an API key. Run all commands from the repository root.
+
+In short: you give the pipeline a file of injury reports, each with an employer name, a 6-digit NAICS code, one narrative and OIICS codes. An LLM rewrites each narrative into four, the autocoder is trained on them, and you get the predicted codes and their accuracy on held-out reports.
+
+### What you need
+
+- Python 3.9 or later (the original runs used Python 3.9)
+- TensorFlow 2 with Keras 3, below Keras 3.14 (the code uses `keras.ops`; it does not run on the TensorFlow 1.8 / Keras 2.1 versions that the original BLS code targets). Keras 3.14 changed `TimeDistributed`, and with it training fails on the second batch with an "Incompatible shapes" error, because the batches have different sequence lengths. Tested with TensorFlow 2.22 and Keras 3.13.2 on Python 3.12.
+- NLTK, pandas, NumPy, scikit-learn, joblib, PyYAML, h5py
+- Jupyter, to run the notebook
+- The `openai` Python package and an OpenAI API key, for the LLM step only. The benchmark's batch rewriting also uses the `anthropic` package or the Google Cloud CLI, depending on the model
+- A GPU is strongly recommended for training
+
+The exact package versions of the original runs were not recorded, so `requirements.txt` gives minimum versions and no exact pins.
+
+### Step 1: Install
+
+```bash
+git clone https://github.com/gmu-cil/oiics-llm-autocoder.git
+cd oiics-llm-autocoder
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+pip install jupyter
+```
+
+The notebook downloads the NLTK `punkt_tab` tokenizer data on first run.
+
+### Step 2: Try it on synthetic data
+
+To check that everything runs before getting the OSHA data or an API key, use the small synthetic data set in `examples/synthetic/`. **Its 80 reports are made up**: they are generated from a few hand-written injury scenarios with fictional employers and places, and they contain no real report. The four LLM narratives come pre-written with them, so no API key is needed.
+
+Two of the synthetic reports, with a few columns:
+
+| ID | Final Narrative | Nature | Part of Body | Event | Source |
+|---|---|---|---|---|---|
+| 9000000001 | While running a punch press, a new hire reached into the die area to straighten a part. The press came down on the right middle finger, amputating the tip. | 1311 | 4422 | 6412 | 3560 |
+| 9000000003 | A laborer was replacing a ceiling light while standing on a six-foot stepladder. The ladder shifted and the laborer fell about four feet, fracturing the left wrist. | 111 | 43 | 4331 | 7422 |
+
+More examples, including the four narratives, are in `examples/synthetic/README.md`.
+
+```bash
+jupyter notebook OIICS_LLM_NN.ipynb
+```
+
+Set `DEMO = True` in the Settings cell and run all cells. The notebook then reads `examples/synthetic/`, uses a much smaller model and trains for 2 epochs; it runs in under a minute on a laptop CPU. The accuracy it prints is meaningless; the demo only shows that the pipeline works. See `examples/synthetic/README.md` for how the data was made.
+
+### Step 3: Get the OSHA data
+
+The OSHA severe injury reports are published at <https://www.osha.gov/severe-injury-reports>. Download the file from that page (it comes as a ZIP archive; unzip it to get the CSV). The data is not redistributed here. OSHA revises and extends the file over time, so a new download will not be identical to the one used in the original study (which contained reports through 2025 and gave the counts listed under Method).
+
+### Step 4: Prepare the data
+
+```bash
+python scripts/prepare_data.py --input /path/to/osha_severe_injury.csv
+```
+
+This writes `data/sir_train_valid.csv` and `data/sir_test.csv`. The test reports are taken out by the IDs in `data/test_ids.csv` before anything else is split; the script warns if some IDs are no longer in the OSHA file.
+
+### Step 5: Rewrite the narratives with the LLM
+
+```bash
+export OPENAI_API_KEY=...   # your own key; do not store it in the repository
+
+# try a small sample first and look at the result
+python scripts/rewrite_narratives.py --input data/sir_test.csv \
+    --output data/sir_test_llm.csv --limit 20
+
+# then the full files (the 20 reports already done are skipped)
+python scripts/rewrite_narratives.py --input data/sir_test.csv \
+    --output data/sir_test_llm.csv
+python scripts/rewrite_narratives.py --input data/sir_train_valid.csv \
+    --output data/sir_train_valid_llm.csv
+```
+
+This makes one API call per report, about 79,000 calls in total, which takes many hours when run sequentially and has a cost that depends on the provider's current prices. The script can be stopped and restarted; it continues after the last report already in the output file.
+
+To use a model from another provider, or a provider's batch interface (about half the price), use `benchmark/rewrite_batch.py`; see the Benchmark section.
+
+### Step 6: Train and evaluate
+
+```bash
+jupyter notebook OIICS_LLM_NN.ipynb
+```
+
+Run the cells in order. The notebook reads the files from `data/`, trains the model, writes `training_log.csv` and model checkpoints to the working directory and a saved copy of the fitted vectorizers to `cac_net/data/checkpoints/`, and evaluates on the test set. As in the original run, the evaluation uses the model as it is at the end of training, not the best saved checkpoint.
+
+### What you get
+
+- **Accuracy on the test set** for each code type (nature, part of body, event, source, secondary source), printed at the end of the notebook.
+- **A training log** (`training_log.csv`) with loss and accuracy per epoch, model checkpoints, and a saved copy of the fitted vectorizers.
+- **Predicted codes per report**, if you train with `benchmark/train_eval.py` instead of the notebook: it writes a file with the reference code and the predicted code of every test report.
+
+### Using your own records
+
+To use the method on your own records, they need the same columns as the prepared files: `ID`, `company_name`, `naics` (6 digits), `final_narrative`, `survey_year`, and, for training or evaluation, the OIICS code columns.
+
+This repository does not include a trained model, so you train one yourself (Step 6), on the OSHA reports or on your own coded records. The scripts score reports that already have OIICS codes; a ready-made command for coding records that have no codes yet is not included.
+
 ## How this was developed
 
 The method was developed by George Mason University in collaboration with the Virginia Department of Labor and Industry, as part of joint work on workplace injury data.
@@ -57,6 +169,18 @@ Accuracy on the 1,000 test reports, sorted by the mean of the four code types (b
 | Claude Sonnet 5.5 | **0.886** | 0.683 | 0.339 | 0.261 | 0.542 |
 | Single original narrative | 0.383 | 0.101 | 0.105 | 0.080 | 0.167 |
 
+**The same runs scored at the 2-digit level.** The table above counts a prediction as correct only when the whole code matches; OSHA's codes are up to four digits long (about 73% of test reports have a 4-digit event code and 81% a 4-digit source code). Other studies often report accuracy for the first two digits, the OIICS major group. Cutting both the predicted and the reference code to their first two digits gives:
+
+| Narratives | Nature | Part of body | Event | Source | Mean of four |
+|---|---|---|---|---|---|
+| Gemini Helium | 0.912 | **0.875** | 0.682 | 0.462 | **0.733** |
+| gpt-5-mini (original study's narratives) | 0.904 | 0.778 | **0.697** | **0.528** | 0.727 |
+| GPT-6 Luna | 0.867 | 0.848 | 0.681 | 0.501 | 0.724 |
+| Claude Sonnet 5.5 | **0.918** | 0.775 | **0.697** | 0.486 | 0.719 |
+| Single original narrative | 0.402 | 0.241 | 0.291 | 0.177 | 0.278 |
+
+The cautions below apply to this table as well.
+
 **What the table supports.** With any of the four LLMs, the rewritten narratives give far higher accuracy than the single original narrative, on every code type. The table does **not** establish an order among the four LLMs, because training the same narratives again with a different random seed moves the result by about as much as the LLMs differ:
 
 | gpt-5-mini narratives, same data | Nature | Part of body | Event | Source | Mean of four |
@@ -106,96 +230,9 @@ The `gpt-5-mini` narratives are those of the original study (written in October 
 | `cac_net/data/code_set_complete.csv` | List of valid OIICS codes used as model outputs |
 | `data/test_ids.csv` | Report IDs of the 1,000 test reports (IDs only) |
 | `benchmark/` | Scripts and figures for the LLM benchmark: batch rewriting with OpenAI, Anthropic and Vertex AI models, training one condition, scoring |
-| `examples/synthetic/` | A small made-up data set (80 synthetic reports) for trying the pipeline; see "Try it on synthetic data" |
+| `examples/synthetic/` | A small made-up data set (80 synthetic reports) for trying the pipeline; see "Step 2: Try it on synthetic data" |
 
-No real report-level data is included. See "Data" below.
-
-## Requirements
-
-- Python 3.9 or later (the original runs used Python 3.9)
-- TensorFlow 2 with Keras 3, below Keras 3.14 (the code uses `keras.ops`; it does not run on the TensorFlow 1.8 / Keras 2.1 versions that the original BLS code targets). Keras 3.14 changed `TimeDistributed`, and with it training fails on the second batch with an "Incompatible shapes" error, because the batches have different sequence lengths. Tested with TensorFlow 2.22 and Keras 3.13.2 on Python 3.12.
-- NLTK, pandas, NumPy, scikit-learn, joblib, PyYAML, h5py
-- Jupyter, to run the notebook
-- The `openai` Python package and an OpenAI API key, for the LLM step only. The benchmark's batch rewriting also uses the `anthropic` package or the Google Cloud CLI, depending on the model
-- A GPU is strongly recommended for training
-
-The exact package versions of the original runs were not recorded, so `requirements.txt` gives minimum versions and no exact pins.
-
-## Install
-
-```bash
-git clone https://github.com/gmu-cil/oiics-llm-autocoder.git
-cd oiics-llm-autocoder
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-pip install jupyter
-```
-
-The notebook downloads the NLTK `punkt_tab` tokenizer data on first run.
-
-## Try it on synthetic data
-
-To check that everything runs before getting the OSHA data or an API key, use the small synthetic data set in `examples/synthetic/`. **Its 80 reports are made up**: they are generated from a few hand-written injury scenarios with fictional employers and places, and they contain no real report. The four LLM narratives come pre-written with them, so no API key is needed.
-
-Two of the synthetic reports, with a few columns:
-
-| ID | Final Narrative | Nature | Part of Body | Event | Source |
-|---|---|---|---|---|---|
-| 9000000001 | While running a punch press, a new hire reached into the die area to straighten a part. The press came down on the right middle finger, amputating the tip. | 1311 | 4422 | 6412 | 3560 |
-| 9000000003 | A laborer was replacing a ceiling light while standing on a six-foot stepladder. The ladder shifted and the laborer fell about four feet, fracturing the left wrist. | 111 | 43 | 4331 | 7422 |
-
-More examples, including the four narratives, are in `examples/synthetic/README.md`.
-
-```bash
-jupyter notebook OIICS_LLM_NN.ipynb
-```
-
-Set `DEMO = True` in the Settings cell and run all cells. The notebook then reads `examples/synthetic/`, uses a much smaller model and trains for 2 epochs; it runs in under a minute on a laptop CPU. The accuracy it prints is meaningless; the demo only shows that the pipeline works. See `examples/synthetic/README.md` for how the data was made.
-
-## Data
-
-The OSHA severe injury reports are published at <https://www.osha.gov/severe-injury-reports>. Download the file from that page (it comes as a ZIP archive; unzip it to get the CSV). The data is not redistributed here. OSHA revises and extends the file over time, so a new download will not be identical to the one used in the original study (which contained reports through 2025 and gave the counts above).
-
-## Run
-
-Run all commands from the repository root.
-
-**1. Prepare the data.**
-
-```bash
-python scripts/prepare_data.py --input /path/to/osha_severe_injury.csv
-```
-
-This writes `data/sir_train_valid.csv` and `data/sir_test.csv`. The test reports are taken out by the IDs in `data/test_ids.csv` before anything else is split; the script warns if some IDs are no longer in the OSHA file.
-
-**2. Rewrite the narratives with the LLM.**
-
-```bash
-export OPENAI_API_KEY=...   # your own key; do not store it in the repository
-
-# try a small sample first and look at the result
-python scripts/rewrite_narratives.py --input data/sir_test.csv \
-    --output data/sir_test_llm.csv --limit 20
-
-# then the full files (the 20 reports already done are skipped)
-python scripts/rewrite_narratives.py --input data/sir_test.csv \
-    --output data/sir_test_llm.csv
-python scripts/rewrite_narratives.py --input data/sir_train_valid.csv \
-    --output data/sir_train_valid_llm.csv
-```
-
-This makes one API call per report, about 79,000 calls in total, which takes many hours when run sequentially and has a cost that depends on the provider's current prices. The script can be stopped and restarted; it continues after the last report already in the output file.
-
-**3. Train and evaluate.**
-
-```bash
-jupyter notebook OIICS_LLM_NN.ipynb
-```
-
-Run the cells in order. The notebook reads the files from `data/`, trains the model, writes `training_log.csv` and model checkpoints to the working directory and a saved copy of the fitted vectorizers to `cac_net/data/checkpoints/`, and evaluates on the test set. As in the original run, the evaluation uses the model as it is at the end of training, not the best saved checkpoint.
-
-To use the method on your own records, they need the same columns as the prepared files: `ID`, `company_name`, `naics` (6 digits), `final_narrative`, `survey_year`, and, for training or evaluation, the OIICS code columns.
+No real report-level data is included. See "Step 3: Get the OSHA data".
 
 ## Limitations
 
@@ -212,7 +249,11 @@ The `cac_net` package is adapted from the BLS SOII neural autocoder, <https://gi
 
 ## License
 
-No license file is included. The project this code was taken from has no license, and the upstream BLS repository does not include one either, so none has been added here.
+The code in this repository is released under the MIT License; see `LICENSE`.
+
+The `cac_net` package is adapted from the BLS SOII neural autocoder, which the U.S. Department of Labor published without a license file. Works of U.S. federal government employees are not subject to copyright in the United States.
+
+No data is included. The severe injury reports are published by OSHA and are downloaded separately (see Step 3).
 
 ## Acknowledgement
 

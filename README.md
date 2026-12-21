@@ -41,6 +41,60 @@ Accuracy on the 1,000-report test set:
 
 The notebook in this repository is the one that produced the right-hand column. The run that produced the left-hand column is not part of this repository; the notebook has a switch (`USE_LLM_NARRATIVES = False`) that trains the same model on the single original narrative.
 
+## Benchmark: does the choice of rewriting LLM matter? (as of December 2026)
+
+The original study rewrote the narratives with one model, `gpt-5-mini`. This benchmark repeats the rewriting step with three other models and trains the same autocoder on each set of narratives. The autocoder is the reproduction of BLS's public 2018 LSTM autocoder described above, not the transformer-based autocoder that BLS now uses internally, which is not public.
+
+**Setup.** Every condition uses the same reports: 5,000 training reports drawn at random from 2015-2020, 1,000 validation reports from 2021-2022, and the 1,000 test reports. A condition is one set of narratives: the single original narrative, or the four narratives written by one LLM. Each LLM got the same prompt and the same four-field JSON schema as in the original study, at its default reasoning and sampling settings. The autocoder was trained from scratch for each condition with the same script, seed and settings. A prediction counts as correct only if the full code equals the code OSHA assigned.
+
+Accuracy on the 1,000 test reports, sorted by the mean of the four code types (best value in each column in bold):
+
+| Narratives | Nature | Part of body | Event | Source | Mean of four |
+|---|---|---|---|---|---|
+| Gemini Helium | **0.886** | **0.806** | 0.347 | 0.300 | **0.585** |
+| GPT-6 Luna | 0.795 | 0.790 | 0.366 | 0.300 | 0.563 |
+| gpt-5-mini (original study's narratives) | 0.870 | 0.662 | **0.388** | **0.319** | 0.560 |
+| Claude Sonnet 5.5 | **0.886** | 0.683 | 0.339 | 0.261 | 0.542 |
+| Single original narrative | 0.383 | 0.101 | 0.105 | 0.080 | 0.167 |
+
+**What the table supports.** With any of the four LLMs, the rewritten narratives give far higher accuracy than the single original narrative, on every code type. The table does **not** establish an order among the four LLMs, because training the same narratives again with a different random seed moves the result by about as much as the LLMs differ:
+
+| gpt-5-mini narratives, same data | Nature | Part of body | Event | Source | Mean of four |
+|---|---|---|---|---|---|
+| Seed 42 (the run in the table above) | 0.870 | 0.662 | 0.388 | 0.319 | 0.560 |
+| Seed 43 | 0.856 | 0.458 | 0.325 | 0.221 | 0.465 |
+| Seed 44 | 0.896 | 0.657 | 0.385 | 0.304 | 0.560 |
+
+All other conditions were trained with seed 42 only. The largest gap between LLMs, Gemini Helium's and GPT-6 Luna's lead on part of body, is smaller than the spread between seeds on that code type.
+
+**How to read these numbers.**
+
+- **They are not comparable with the Results table above.** That table comes from training on all 60,548 reports; this benchmark trains on 5,000. With so few reports the autocoder learns almost nothing from the single original narrative: its row is at the level of always predicting the most common code (0.354, 0.101, 0.077 and 0.058 for the four code types). The gap to the LLM rows is therefore larger here than the gain from rewriting on the full data.
+- **Rare codes limit every row.** Of the 1,000 test reports, 40 have a source code that never appears in the 5,000 training reports, and 141 more have one that appears fewer than five times (event: 10 and 47).
+- **Training schedule.** Each LLM condition was trained for 60 epochs, then continued from the saved weights for another 60 (a warm start: the optimizer state starts again). The single-narrative condition was stopped at 60 epochs because its validation accuracy had not moved. The model at the last epoch is scored. Accuracy on part of body was still rising at epoch 120 for most conditions, so the table is a snapshot, not a converged result.
+- **Uncertainty from the test sample.** A bootstrap over the 1,000 test reports gives 95% intervals of about ±0.02 to ±0.03 around each accuracy. These intervals cover which reports happened to be in the test set; they do not cover the seed-to-seed variation shown above, which is larger.
+- **The LLMs write differently.** Mean combined length of the four narratives per report: Claude Sonnet 5.5 297 characters, gpt-5-mini 282, GPT-6 Luna 234, Gemini Helium 173. The share of reports where the source narrative is "Not sure": gpt-5-mini 2%, Claude Sonnet 5.5 8%, GPT-6 Luna 9%, Gemini Helium 11%.
+
+Validation accuracy per epoch for every condition. The red dashed line marks epoch 60, where training was continued from the saved weights:
+
+![Validation accuracy per epoch by narrative condition](benchmark/figures/validation_accuracy.png)
+
+Part of body, the code type on which the conditions differ most:
+
+![Validation accuracy for part of body by narrative condition](benchmark/figures/validation_accuracy_part_of_body.png)
+
+**Models and API cost.** Rewriting the 7,000 reports (training, validation and test) through each provider's batch interface:
+
+| Model | Model ID | Interface | Cost for 7,000 reports |
+|---|---|---|---|
+| GPT-6 Luna | `gpt-6-luna` | OpenAI Batch API | about $0.35 |
+| Claude Sonnet 5.5 | `claude-sonnet-5-5` | Anthropic Message Batches | about $8 |
+| Gemini Helium | `gemini-helium` | Vertex AI batch prediction | about $22, mostly reasoning tokens |
+
+The `gpt-5-mini` narratives are those of the original study (written in October 2025) and were not rewritten again. Models are called by alias, so a later run may reach a different model version.
+
+**Reproduce.** `benchmark/rewrite_batch.py` rewrites a prepared file with one model, `benchmark/train_eval.py` trains one condition and writes its test predictions (`--continue-from` continues a finished run), and `benchmark/score.py` computes the accuracies and bootstrap intervals. Each script's header explains its options.
+
 ## Repository contents
 
 | Path | What it is |
@@ -51,6 +105,7 @@ The notebook in this repository is the one that produced the right-hand column. 
 | `cac_net/` | The autocoder package, adapted from the BLS code |
 | `cac_net/data/code_set_complete.csv` | List of valid OIICS codes used as model outputs |
 | `data/test_ids.csv` | Report IDs of the 1,000 test reports (IDs only) |
+| `benchmark/` | Scripts and figures for the LLM benchmark: batch rewriting with OpenAI, Anthropic and Vertex AI models, training one condition, scoring |
 | `examples/synthetic/` | A small made-up data set (80 synthetic reports) for trying the pipeline; see "Try it on synthetic data" |
 
 No real report-level data is included. See "Data" below.
@@ -61,7 +116,7 @@ No real report-level data is included. See "Data" below.
 - TensorFlow 2 with Keras 3, below Keras 3.14 (the code uses `keras.ops`; it does not run on the TensorFlow 1.8 / Keras 2.1 versions that the original BLS code targets). Keras 3.14 changed `TimeDistributed`, and with it training fails on the second batch with an "Incompatible shapes" error, because the batches have different sequence lengths. Tested with TensorFlow 2.22 and Keras 3.13.2 on Python 3.12.
 - NLTK, pandas, NumPy, scikit-learn, joblib, PyYAML, h5py
 - Jupyter, to run the notebook
-- The `openai` Python package and an OpenAI API key, for the LLM step only
+- The `openai` Python package and an OpenAI API key, for the LLM step only. The benchmark's batch rewriting also uses the `anthropic` package or the Google Cloud CLI, depending on the model
 - A GPU is strongly recommended for training
 
 The exact package versions of the original runs were not recorded, so `requirements.txt` gives minimum versions and no exact pins.

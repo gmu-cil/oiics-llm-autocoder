@@ -11,3 +11,6 @@ pyyaml
 h5py
 # Only needed for scripts/rewrite_narratives.py
 openai>=1.40
+# Only needed for benchmark/rewrite_batch.py with the matching provider
+anthropic>=0.89
+requests

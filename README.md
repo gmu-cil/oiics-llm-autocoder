@@ -6,6 +6,8 @@ This repository holds the code for a method that assigns OIICS codes (Occupation
 
 ## Contents
 
+- [At a glance](#at-a-glance)
+- [Example](#example)
 - [How to use it](#how-to-use-it)
 - [How this was developed](#how-this-was-developed)
 - [Method](#method)
@@ -13,13 +15,38 @@ This repository holds the code for a method that assigns OIICS codes (Occupation
 - [Benchmark: rewriting LLMs compared (as of December 2026)](#benchmark-does-the-choice-of-rewriting-llm-matter-as-of-december-2026)
 - [Repository contents](#repository-contents)
 - [Limitations](#limitations)
-- [Relationship to the BLS autocoder, license and acknowledgement](#relationship-to-the-bls-autocoder)
+- [Relationship to the BLS autocoder, license, and acknowledgement](#relationship-to-the-bls-autocoder)
+
+## At a glance
+
+| Question | Answer |
+|---|---|
+| What goes in | A file of injury reports. Each report has an employer name, a 6-digit NAICS industry code, and one free-text narrative. To train or test the autocoder, the reports also need OIICS codes. |
+| What comes out | A trained autocoder, its accuracy on held-out reports, and (with `benchmark/train_eval.py`) the predicted nature, part of body, event, and source code for each test report. |
+| What is not included | **No trained model is included, so you train one yourself. There is no ready-made command yet for coding reports that have no codes.** See "Using your own records". |
+| What you need | Python 3.9 or later, TensorFlow with Keras 3, Jupyter, and an OpenAI API key for the LLM step. A GPU is strongly recommended for training. |
+| Rough cost | The LLM step makes one API call per report. Rewriting 7,000 reports through the providers' batch interfaces cost about $0.35 to $22, depending on the model (see the Benchmark section). Training costs nothing beyond your own computer's time. |
+| Where reports are sent | Every narrative goes to the LLM provider. Training and coding run on your own computer. The OSHA reports used here are public; only send your own reports if you are allowed to share them with the provider. |
+| How far to trust the codes | On 1,000 held-out OSHA reports, accuracy was 0.94 for nature of injury, 0.89 for part of body, 0.60 for event, and 0.54 for source (one training run). The method has not been validated by an agency. Have a person review the codes before official use. See Limitations. |
+| Try it first | The repository includes 80 made-up reports, so you can check that everything runs without any data or API key (Step 2). |
+
+## Example
+
+One made-up report from `examples/synthetic/`, and what each step does with it:
+
+| | |
+|---|---|
+| Narrative (input) | While running a punch press, a new hire reached into the die area to straighten a part. The press came down on the right middle finger, amputating the tip. |
+| Four narratives written by the LLM | **What was the worker doing?** Operating a metal press and loading parts. **What happened?** The press cycled while the hand was in the point of operation. **What was the injury?** Amputation of the fingertip. **What harmed the worker?** Mechanical press. |
+| OIICS codes for this report | Nature 1311 Amputations; part of body 4422 Fingertip(s); event 6412 Caught in running equipment or machinery during regular operation; source 3560 Presses |
+
+The autocoder is trained to predict the four codes in the last row from the employer name, the NAICS code, and the four narratives.
 
 ## How to use it
 
 The steps below take you from a fresh copy of the repository to a trained autocoder and its accuracy on a test set. Step 2 uses made-up example data, so you can check that everything runs before you download any data or get an API key. Run all commands from the repository root.
 
-In short: you give the pipeline a file of injury reports, each with an employer name, a 6-digit NAICS code, one narrative and OIICS codes. An LLM rewrites each narrative into four, the autocoder is trained on them, and you get the predicted codes and their accuracy on held-out reports.
+In short: you give the pipeline a file of injury reports, each with an employer name, a 6-digit NAICS code, one narrative, and OIICS codes. An LLM rewrites each narrative into four, the autocoder is trained on them, and you get the predicted codes and their accuracy on held-out reports.
 
 ### What you need
 
@@ -62,7 +89,7 @@ More examples, including the four narratives, are in `examples/synthetic/README.
 jupyter notebook OIICS_LLM_NN.ipynb
 ```
 
-Set `DEMO = True` in the Settings cell and run all cells. The notebook then reads `examples/synthetic/`, uses a much smaller model and trains for 2 epochs; it runs in under a minute on a laptop CPU. The accuracy it prints is meaningless; the demo only shows that the pipeline works. See `examples/synthetic/README.md` for how the data was made.
+Set `DEMO = True` in the Settings cell and run all cells. The notebook then reads `examples/synthetic/`, uses a much smaller model, and trains for 2 epochs; it runs in under a minute on a laptop CPU. The accuracy it prints is meaningless; the demo only shows that the pipeline works. See `examples/synthetic/README.md` for how the data was made.
 
 ### Step 3: Get the OSHA data
 
@@ -112,9 +139,25 @@ Run the cells in order. The notebook reads the files from `data/`, trains the mo
 
 ### Using your own records
 
+**No trained model is included, and there is no ready-made command yet for coding reports that have no codes.**
+
 To use the method on your own records, they need the same columns as the prepared files: `ID`, `company_name`, `naics` (6 digits), `final_narrative`, `survey_year`, and, for training or evaluation, the OIICS code columns.
 
 This repository does not include a trained model, so you train one yourself (Step 6), on the OSHA reports or on your own coded records. The scripts score reports that already have OIICS codes; a ready-made command for coding records that have no codes yet is not included.
+
+### Terms used
+
+- **OIICS:** the Occupational Injury and Illness Classification System. It describes an injury with four codes: nature of injury, part of body, event, and source. This repository uses version 2.01.
+- **NAICS:** the North American Industry Classification System, the federal system of industry codes. Reports carry a 6-digit NAICS code for the employer.
+- **LLM:** a large language model, such as GPT, Claude, or Gemini. Here it rewrites one narrative into four.
+- **Autocoder:** a program that assigns codes to text. Here it is a neural network that is first trained on reports that already have codes.
+- **SOII:** the BLS Survey of Occupational Injuries and Illnesses, whose four narrative questions the BLS autocoder was built for.
+- **Training, validation, and test reports:** the autocoder learns from the training reports, the validation reports are used to decide when to stop training, and accuracy is measured on the test reports, which it has never seen.
+- **Epoch:** one pass of the autocoder over all training reports.
+- **Seed:** the starting number for the random choices made during training. Training again with a different seed gives a somewhat different result.
+- **Warm start:** continuing training from saved weights instead of starting over.
+- **Bootstrap interval:** a range that shows how much an accuracy figure would move if a different sample of test reports had been drawn.
+- **API key:** the password-like code an LLM provider gives you so that a program can use your account.
 
 ## How this was developed
 
@@ -207,7 +250,7 @@ Part of body, the code type on which the conditions differ most:
 
 ![Validation accuracy for part of body by narrative condition](benchmark/figures/validation_accuracy_part_of_body.png)
 
-**Models and API cost.** Rewriting the 7,000 reports (training, validation and test) through each provider's batch interface:
+**Models and API cost.** Rewriting the 7,000 reports (training, validation, and test) through each provider's batch interface:
 
 | Model | Model ID | Interface | Cost for 7,000 reports |
 |---|---|---|---|
@@ -225,11 +268,11 @@ The `gpt-5-mini` narratives are those of the original study (written in October 
 |---|---|
 | `scripts/prepare_data.py` | Turns the OSHA severe injury CSV into training/validation and test files |
 | `scripts/rewrite_narratives.py` | LLM step: adds the four narratives to a prepared file |
-| `OIICS_LLM_NN.ipynb` | Builds, trains and evaluates the autocoder (outputs cleared) |
+| `OIICS_LLM_NN.ipynb` | Builds, trains, and evaluates the autocoder (outputs cleared) |
 | `cac_net/` | The autocoder package, adapted from the BLS code |
 | `cac_net/data/code_set_complete.csv` | List of valid OIICS codes used as model outputs |
 | `data/test_ids.csv` | Report IDs of the 1,000 test reports (IDs only) |
-| `benchmark/` | Scripts and figures for the LLM benchmark: batch rewriting with OpenAI, Anthropic and Vertex AI models, training one condition, scoring |
+| `benchmark/` | Scripts and figures for the LLM benchmark: batch rewriting with OpenAI, Anthropic, and Vertex AI models, training one condition, scoring |
 | `examples/synthetic/` | A small made-up data set (80 synthetic reports) for trying the pipeline; see "Step 2: Try it on synthetic data" |
 
 No real report-level data is included. See "Step 3: Get the OSHA data".

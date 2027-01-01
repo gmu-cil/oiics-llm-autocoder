@@ -3,7 +3,8 @@ tensorflow>=2.16
 # Keras 3.14 and later fail during training (TimeDistributed change); see README
 keras>=3.0,<3.14
 nltk>=3.8.2
-numpy
+# NumPy 2.6 and later make `import tensorflow` fail (seen with TensorFlow 2.22.1)
+numpy<2.6
 pandas
 scikit-learn
 joblib
